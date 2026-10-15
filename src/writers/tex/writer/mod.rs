@@ -320,7 +320,8 @@ pub fn tex_write_theorem(
 
     for thm in &theorem.proofs {
         let thmname = thm.name();
-        writeln!(file, "\\section{{Theorem: {thmname}}}",)?;
+        let thmname_esc = thmname.replace('_', "\\_");
+        writeln!(file, "\\section{{Theorem: {thmname_esc}}}",)?;
 
         let (reductions, reductiondefs, reductionadvs): (Vec<_>, Vec<_>, Vec<_>) = thm
             .reductions()
@@ -361,7 +362,7 @@ pub fn tex_write_theorem(
 
         write!(
             file,
-            "\\begin{{theorem}}[{thmname}]\n\
+            "\\begin{{theorem}}[{thmname_esc}]\n\
              We prove that for all adversaries $\\adv$, \
              there are reductions {reductions} \
              such that \\begin{{align*}}{adv} \\leq &{reductionadvs}\\end{{align*}} where {reductiondefs}\n\
