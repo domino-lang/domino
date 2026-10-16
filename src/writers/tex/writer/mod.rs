@@ -298,10 +298,10 @@ pub fn tex_write_theorem(
         writeln!(file, "\\end{{definition}}")?;
     }
     for thm in &theorem.proofs {
-        writeln!(file, "\\begin{{definition}}[{}]", thm.name())?;
-        writeln!(file, "\\label{{{}}}", thm.latex_label("advantage"))?;
         let thmname = &thm.name;
         let thmname_esc = thmname.replace('_', "\\_");
+        writeln!(file, "\\begin{{definition}}[{thmname_esc}]")?;
+        writeln!(file, "\\label{{{}}}", thm.latex_label("advantage"))?;
         let left = thm.left_name();
         let left_esc = left.replace('_', "\\_");
         let right = thm.right_name();
