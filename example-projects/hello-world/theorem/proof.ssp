@@ -56,4 +56,6 @@ theorem Proof {
             }
         }
     }
+
+    propositions {HelloWorld: big_composition ~ medium_composition_more_oracles }
 }
