@@ -266,6 +266,20 @@ impl<'a> EquivalenceContext<'a> {
             )
                 .into()
         };
+        let build_left_invariant_new_call = |name: &str| -> SmtExpr {
+            (
+                name,
+                &state_left.new_global_const_name(game_inst_name_left, oracle_name.to_string()),
+            )
+                .into()
+        };
+        let build_right_invariant_new_call = |name: &str| -> SmtExpr {
+            (
+                name,
+                &state_right.new_global_const_name(game_inst_name_right, oracle_name.to_string()),
+            )
+                .into()
+        };
 
         let dep_calls: Vec<_> = claim
             .dependencies()
@@ -273,7 +287,7 @@ impl<'a> EquivalenceContext<'a> {
             .map(|dep| match dep.ty {
                 ClaimType::Lemma => build_lemma_call.clone()(&dep.name),
                 ClaimType::Relation => build_relation_call(&dep.name),
-                ClaimType::PackageInvariant | ClaimType::GameInvariant(_) => {
+                ClaimType::PackageInvariant(_) | ClaimType::GameInvariant(_) => {
                     unreachable!("Not a valid dependency: {} - {:?}", dep.name, dep.ty)
                 }
             })
@@ -282,7 +296,7 @@ impl<'a> EquivalenceContext<'a> {
         let postcond_call = match claim.ty {
             ClaimType::Lemma => build_lemma_call.clone()(&claim.name),
             ClaimType::Relation => build_relation_call(&claim.name),
-            ClaimType::PackageInvariant | ClaimType::GameInvariant(_) => {
+            ClaimType::PackageInvariant(_) | ClaimType::GameInvariant(_) => {
                 unreachable!("Game and Package Invariants are proven using GameInstanceContext")
             }
         };
@@ -291,6 +305,25 @@ impl<'a> EquivalenceContext<'a> {
             RANDOMNESS_MAPPING_CONDITION_NAME.into(),
             build_invariant_old_call("invariant"),
         ];
+
+        if claim.name() != "no-abort" && claim.name() != "equal-aborts" {
+            dependencies_code.extend(left_invariants.iter().filter_map(|stmt| match stmt.kind {
+                SmtStatementKind::GameInvariant { .. }
+                | SmtStatementKind::SubGameInvariant { .. }
+                | SmtStatementKind::PackageInvariant { .. } => {
+                    Some(build_left_invariant_new_call(&stmt.kind.name()))
+                }
+                _ => None,
+            }));
+            dependencies_code.extend(right_invariants.iter().filter_map(|stmt| match stmt.kind {
+                SmtStatementKind::GameInvariant { .. }
+                | SmtStatementKind::SubGameInvariant { .. }
+                | SmtStatementKind::PackageInvariant { .. } => {
+                    Some(build_right_invariant_new_call(&stmt.kind.name()))
+                }
+                _ => None,
+            }));
+        }
 
         dependencies_code.extend(left_invariants.iter().filter_map(|stmt| match stmt.kind {
             SmtStatementKind::GameInvariant { .. }

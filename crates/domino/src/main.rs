@@ -80,7 +80,7 @@ fn prove(ui: impl ProveUI, mut p: Prove) -> Result<(), Error> {
         return Err(IncompatibleArguments.into());
     }
 
-    if p.invariant_start && p.oracle.is_some() {
+    if p.invariant_start && !p.oracle.is_empty() {
         return Err(ReqOracleWithInvariantStart.into());
     }
 
