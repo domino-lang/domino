@@ -2,8 +2,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use itertools::Itertools;
-
 use indicatif::{MultiProgress, ProgressBar, ProgressIterator};
 use indicatif_log_bridge::LogWrapper;
 
@@ -15,10 +13,11 @@ use sspverif::{
         GameHop,
     },
     package::Export,
-    parser::ast::Identifier,
-    proof::Proof,
     theorem::{GameInstance, Theorem},
 };
+
+mod proposition;
+use proposition::PropositionBox;
 
 #[derive(Clone)]
 pub struct IndicatifUI {
@@ -374,6 +373,7 @@ where
             gamehop_ui: self.clone(),
             name: claim.name().to_string(),
             progress: None,
+            running: Arc::default(),
         }
     }
 }
@@ -419,6 +419,7 @@ where
             gamehop_ui: self.clone(),
             name: export.name().to_string(),
             progress: None,
+            running: Arc::default(),
         }
     }
     fn start_invariant_start(&self, name: String) -> Self::ProveGamehopInvariantStartUI {
@@ -431,6 +432,7 @@ where
             gamehop_ui: self.clone(),
             name,
             progress: None,
+            running: Arc::default(),
         }
     }
 }
@@ -440,6 +442,7 @@ pub struct IndicatifProveGamehopOracleUI<'a, ProveConfig: ProveConfiguration + S
     gamehop_ui: IndicatifProveGamehopUI<'a, ProveConfig>,
     name: String,
     progress: Option<ProgressBar>,
+    running: Arc<Mutex<Vec<String>>>,
 }
 
 impl<'a, ProveConfig> IndicatifProveGamehopOracleUI<'a, ProveConfig>
@@ -473,6 +476,36 @@ where
     }
     fn println(&self, line: &str) -> std::io::Result<()> {
         self.gamehop_ui.println(line)
+    }
+    fn add_active(&self, active: &str) {
+        let running = {
+            if let Ok(mut running) = self.running.lock() {
+                running.push(active.to_string());
+                running.join(", ")
+            } else {
+                "".to_string()
+            }
+        };
+
+        if let Some(progress) = &self.progress {
+            progress.set_message(format!("{} (cur: {})", self.name, running));
+        }
+        self.tick();
+    }
+    fn remove_active(&self, inactive: &str) {
+        let running = {
+            if let Ok(mut running) = self.running.lock() {
+                running.retain(|x| x != inactive);
+                running.join(", ")
+            } else {
+                "".to_string()
+            }
+        };
+
+        if let Some(progress) = &self.progress {
+            progress.set_message(format!("{} (cur: {})", self.name, running));
+        }
+        self.tick();
     }
 }
 
@@ -601,18 +634,14 @@ where
     ProveConfig: ProveConfiguration + Sync + Clone,
 {
     fn start(&mut self) {
-        if let Some(progress) = &self.oracle_ui.progress {
-            progress.set_message(format!("{} (cur: {})", self.oracle_ui.name, self.name));
-        }
-        self.oracle_ui.tick();
+        self.oracle_ui.add_active(&self.name)
     }
 
     fn success(&self) {
         if let Some(progress) = &self.oracle_ui.progress {
             progress.inc(1);
-            progress.set_message(self.oracle_ui.name.to_string());
-            self.oracle_ui.tick();
         }
+        self.oracle_ui.remove_active(&self.name)
     }
     fn failure(&self) {
         self.oracle_ui
@@ -626,9 +655,8 @@ where
 
         if let Some(progress) = &self.oracle_ui.progress {
             progress.inc(1);
-            progress.set_message(self.oracle_ui.name.to_string());
-            self.oracle_ui.tick();
         }
+        self.oracle_ui.remove_active(&self.name)
     }
 }
 
@@ -756,156 +784,5 @@ mod indicatif_style {
         )
         .unwrap()
         .progress_chars("#>-")
-    }
-}
-
-struct PropositionBox<'a> {
-    theorem: &'a str,
-    proof: &'a Proof<'a>,
-}
-
-impl<'a> PropositionBox<'a> {
-    fn new(theorem: &'a str, proof: &'a Proof) -> Self {
-        Self { theorem, proof }
-    }
-
-    fn reductions(&self) -> String {
-        self.proof
-            .reductions()
-            .enumerate()
-            .map(|(rednum, _red)| format!("R{}", rednum + 1))
-            .join(", ")
-    }
-    fn reduction_advantages(&self) -> impl Iterator<Item = String> + use<'a> {
-        self.proof.reductions().enumerate().map(|(rednum, red)| {
-            format!(
-                "Adv(A->R{}, {}, {})",
-                rednum + 1,
-                red.right().assumption_game_instance_name().as_str(),
-                red.left().assumption_game_instance_name().as_str(),
-            )
-        })
-    }
-
-    fn intro(&self) -> Vec<String> {
-        wrap_lines(
-            &format!(
-                "For all adversaries A, there are reductions {} such that",
-                self.reductions()
-            ),
-            93,
-        )
-    }
-
-    fn advantages(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        let mut red_adv = self.reduction_advantages();
-        let leftstring = format!(
-            "Adv(A, {}, {}) ",
-            self.proof.left_name(),
-            self.proof.right_name()
-        );
-        let padstring = console::pad_str(
-            "",
-            console::measure_text_width(&leftstring),
-            console::Alignment::Left,
-            None,
-        );
-
-        if let Some(adv) = red_adv.next() {
-            lines.push(format!("{leftstring}≤   {}", adv));
-        } else {
-            lines.push(format!("{leftstring}= 0",));
-        }
-
-        lines.extend(red_adv.map(|adv| format!("{padstring}  + {adv}")));
-
-        lines
-    }
-
-    fn conclusion(&self) -> Vec<String> {
-        let conjectures = self
-            .proof
-            .conjectures()
-            .map(|conj| {
-                format!(
-                    "{} ~ {}",
-                    conj.left_name().as_str(),
-                    conj.right_name().as_str()
-                )
-            })
-            .join(", ");
-
-        if conjectures.is_empty() {
-            Vec::new()
-        } else {
-            wrap_lines(&format!("using conjectures {conjectures}"), 93)
-        }
-    }
-}
-
-fn wrap_lines(input: &str, len: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut worditer = input.split(' ');
-
-    let mut next = if let Some(first) = worditer.next() {
-        first.to_string()
-    } else {
-        return Vec::new();
-    };
-
-    for word in worditer {
-        let candidate = format!("{next} {word}");
-        if console::measure_text_width(&candidate) < len {
-            next = candidate;
-        } else {
-            lines.push(next);
-            next = word.to_string();
-        }
-    }
-    lines.push(next);
-
-    lines
-}
-
-impl From<PropositionBox<'_>> for String {
-    fn from(val: PropositionBox) -> Self {
-        console::style(
-            std::iter::once(format!(
-                "╔{}╗",
-                console::pad_str_with(
-                    &format!(" {}: {} ", val.theorem, val.proof.name),
-                    95,
-                    console::Alignment::Left,
-                    None,
-                    '═'
-                )
-            ))
-            .chain(val.intro().into_iter().map(|line| {
-                format!(
-                    "║ {} ║",
-                    console::pad_str(&line, 93, console::Alignment::Left, None)
-                )
-            }))
-            .chain(val.advantages().into_iter().map(|line| {
-                format!(
-                    "║ {} ║",
-                    console::pad_str(&line, 93, console::Alignment::Left, None)
-                )
-            }))
-            .chain(val.conclusion().into_iter().map(|line| {
-                format!(
-                    "║ {} ║",
-                    console::pad_str(&line, 93, console::Alignment::Left, None)
-                )
-            }))
-            .chain(std::iter::once(format!(
-                "╚{}╝",
-                console::pad_str_with("", 95, console::Alignment::Left, None, '═')
-            )))
-            .join("\n"),
-        )
-        .green()
-        .to_string()
     }
 }
