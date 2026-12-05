@@ -1,12 +1,3 @@
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;
-; Invariant --- note that the invariant needs to be global for **all** oracles. 
-;               Having different variants for Oracle & UselessOracle would allow
-;               us to prove wrong statements.
-;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
 (define-fun invariant
   ( (state-1  <GameState_MediumComposition_<$<!n!>$>>)
     (state-0  <GameState_SmallComposition_<$<!n!>$>>))
