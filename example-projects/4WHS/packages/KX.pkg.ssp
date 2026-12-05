@@ -148,8 +148,8 @@ oracle Send3(ctr: Integer, msg: (Bits(n),Bits(n))) -> (Bits(n), Bits(n))
         return         <- invoke Run3(state,msg);
         (state,msg_)   <- parse return;
 
-		(_U,_u,_V,_ltk,_acc,_k,_ni,_nr,_kmac,sid,_mess) <- parse state;
-        if (_mess == 2){
+		(U,u,V,ltk,acc,k,ni,nr,kmac,sid,mess) <- parse state;
+        if (mess == 2){
 		if (First[Unwrap(sid)] == None) {
 		    First[Unwrap(sid)] <- Some(ctr);
 		} else {
@@ -171,7 +171,7 @@ oracle Send4(ctr: Integer, msg: (Bits(n),Bits(n))) -> (Bits(n))
         (state,msg_) <- parse return;
         State[ctr]   <- Some(state);
 
-		(_U,_u,_V,_ltk,acc,_k,_ni,_nr,_kmac,sid,_mess) <- parse state;
+		(U,u,V,ltk,acc,k,ni,nr,kmac,sid,mess) <- parse state;
         if (acc == Some(true)) {
             if (First[Unwrap(sid)] == None) {
                 First[Unwrap(sid)] <- Some(ctr);
@@ -235,8 +235,8 @@ oracle Test(ctr: Integer) -> Bits(n)
     }
 
 oracle SameKey(ctr1: Integer, ctr2: Integer) -> Bool {
-    (_U,_u,_V,_ltk,acc1,k1,_ni,_nr,_kmac,sid1,_mess) <- parse Unwrap(State[ctr1]);
-    (_U,_u,_V,_ltk,acc2,k2,_ni,_nr,_kmac,sid2,_mess) <- parse Unwrap(State[ctr2]);
+    (U,u,V,ltk,acc1,k1,ni,nr,kmac,sid1,mess) <- parse Unwrap(State[ctr1]);
+    (U,u,V,ltk,acc2,k2,ni,nr,kmac,sid2,mess) <- parse Unwrap(State[ctr2]);
 
 	if (b == false) {
 	    if (acc1 == acc2 == Some(true)) {
@@ -252,9 +252,9 @@ oracle SameKey(ctr1: Integer, ctr2: Integer) -> Bool {
 	}
 
 oracle AtMost(ctr1: Integer, ctr2: Integer, ctr3: Integer) -> Bool {
-    (_U,_u,_V,_ltk,acc1,_k,_ni,_nr,_kmac,sid1,_mess) <- parse Unwrap(State[ctr1]);
-    (_U,_u,_V,_ltk,acc2,_k,_ni,_nr,_kmac,sid2,_mess) <- parse Unwrap(State[ctr2]);
-    (_U,_u,_V,_ltk,acc3,_k,_ni,_nr,_kmac,sid3,_mess) <- parse Unwrap(State[ctr3]);
+    (U,u,V,ltk,acc1,k,ni,nr,kmac,sid1,mess) <- parse Unwrap(State[ctr1]);
+    (U,u,V,ltk,acc2,k,ni,nr,kmac,sid2,mess) <- parse Unwrap(State[ctr2]);
+    (U,u,V,ltk,acc3,k,ni,nr,kmac,sid3,mess) <- parse Unwrap(State[ctr3]);
 
 	if ((b == false) and (ctr1 != ctr2) and (ctr1 != ctr3) and (ctr2 != ctr3)) {
         if (acc1 == acc2 == acc3 == Some(true)) {
@@ -270,8 +270,8 @@ oracle AtLeast(sid: (Integer,Integer,Bits(n),Bits(n),Bits(n))) -> Bool {
 
    if ((b == false) and (First[sid] != None as Integer)
                     and (Second[sid] == None)){
-      (_U,_u,_V,_ltk,acc1,_k,_ni,_nr,_kmac,_sid,_mess) <- parse Unwrap(State[Unwrap(First[sid])]);
-	  if ((acc1 == Some(true)) and (Fresh[Unwrap(First[sid])] == Some(true))) {
+      (U,u,V,ltk,acc,k,ni,nr,kmac,sid_,mess) <- parse Unwrap(State[Unwrap(First[sid])]);
+	  if ((acc == Some(true)) and (Fresh[Unwrap(First[sid])] == Some(true))) {
           return true;
 	  }
    }
