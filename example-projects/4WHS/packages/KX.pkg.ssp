@@ -171,7 +171,7 @@ oracle Send4(ctr: Integer, msg: (Bits(n),Bits(n))) -> (Bits(n))
         (state,msg_) <- parse return;
         State[ctr]   <- Some(state);
 
-		(U,u,V,ltk,acc,k_,ni,nr,kmac,sid,mess) <- parse state;
+		(U,u,V,ltk,acc,k,ni,nr,kmac,sid,mess) <- parse state;
         if (acc == Some(true)) {
             if (First[Unwrap(sid)] == None) {
                 First[Unwrap(sid)] <- Some(ctr);
