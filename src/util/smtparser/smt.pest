@@ -6,9 +6,11 @@ defun = { "(" ~ "define-fun" ~ atom ~ list ~ ty ~ sexp ~ ")" }
 sampleid = { "(" ~ "sample-id" ~ stringlit ~ stringlit ~ stringlit ~ ")" }
 
 define_package_invariant = { "(" ~ "define-package-invariant" ~ atom~ sexp ~ ")" }
-define_game_invariant = { "(" ~ "define-game-invariant" ~ atom ~ sexp ~ ")" }
-define_state_relation = { "(" ~ "define-state-relation" ~ atom ~ list ~ sexp ~ ")" }
-define_lemma =          { "(" ~ "define-lemma" ~ atom ~ atom ~ list ~ sexp ~ ")" }
+define_subgame_invariant = { "(" ~ "define-game-invariant" ~ atom ~ "packages" ~ list ~ sexp ~ ")" }
+define_game_invariant =    { "(" ~ "define-game-invariant" ~ atom ~ sexp ~ ")" }
+define_game_lemma =        { "(" ~ "define-game-lemma" ~ atom ~ atom ~ list ~ sexp ~ ")" }
+define_state_relation =    { "(" ~ "define-state-relation" ~ atom ~ list ~ sexp ~ ")" }
+define_lemma =             { "(" ~ "define-lemma" ~ atom ~ atom ~ list ~ sexp ~ ")" }
 
 // Fallback Entries
 atom = @{ ( ASCII_ALPHA | "_" | "-" | "=" | "<" | ">" | "$" | "!" | "+" | "@" | "." | "*" ) ~ ( ASCII_ALPHA | ASCII_DIGIT | "_" | "-" | "=" | "<" | ">" | "$" | "!" | "+" | "@" | "." | "*" )* }
@@ -23,7 +25,7 @@ list = { "(" ~ sexp*~ ")" }
 // Big Or, Fallback Entries last!
 sexp = _{ sampleid | list | integer | boolean | stringlit | atom }
 
-stmt = { defun | define_game_invariant | define_package_invariant | define_state_relation | define_lemma | sexp }
+stmt = { defun | define_subgame_invariant | define_game_invariant | define_game_lemma | define_package_invariant | define_state_relation | define_lemma | sexp }
 stmts = { SOI ~ stmt+ ~ EOI }
 stmtlist = { "(" ~ stmt+ ~ ")" }
 
