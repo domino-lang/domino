@@ -40,7 +40,43 @@ impl<'a> GameInstanceContext<'a> {
     ) -> SmtExpr {
         let octx = self.exported_oracle_ctx_by_export(export).unwrap();
         let state = octx.oracle_arg_game_state_pattern();
+        let game_name = self.game_name();
         let game_inst_name = self.game_inst_name();
+
+        let ret = patterns::ReturnConst {
+            game_inst_name,
+            game_name,
+            game_params: &self.game_inst().consts,
+            pkg_name: octx.pkg_inst_ctx().pkg_name(),
+            pkg_params: &octx.pkg_inst_ctx().pkg_inst().params,
+            pkg_types: &octx.pkg_inst_ctx().pkg_inst().types,
+            oracle_name: export.name(),
+            oracle_import_name: export.name(),
+        };
+
+        let args: Vec<_> = export
+            .sig()
+            .args
+            .iter()
+            .map(|(arg_name, arg_type)| patterns::OracleArgs {
+                oracle_name: export.name(),
+                game_name, // left/right doesn't matter as both exist and are asserted to be equal
+                arg_name,
+                arg_type,
+            })
+            .collect();
+
+        let build_lemma_call = |name: &str| -> SmtExpr {
+            vec![
+                name.into(),
+                state.old_global_const_name(game_inst_name).into(),
+                ret.name().into(),
+            ]
+            .into_iter()
+            .chain(args.into_iter().map(|arg| arg.name().into()))
+            .collect::<Vec<_>>()
+            .into()
+        };
 
         let build_invariant_old_call =
             |name: &str| -> SmtExpr { (name, &state.old_global_const_name(game_inst_name)).into() };
@@ -57,16 +93,24 @@ impl<'a> GameInstanceContext<'a> {
             ClaimType::PackageInvariant(_) | ClaimType::GameInvariant(_) => {
                 build_invariant_new_call(&claim.name)
             }
+            ClaimType::GameLemma(_) => build_lemma_call.clone()(&claim.name),
             _ => unreachable!(),
         };
 
         let mut dependencies_code: Vec<SmtExpr> = vec![self.build_no_abort(export)];
 
-        dependencies_code.extend(invariants.iter().filter_map(|stmt| match stmt.kind {
+        dependencies_code.extend(invariants.iter().filter_map(|stmt| match &stmt.kind {
             SmtStatementKind::GameInvariant { .. }
             | SmtStatementKind::SubGameInvariant { .. }
             | SmtStatementKind::PackageInvariant { .. } => {
                 Some(build_invariant_old_call(&stmt.kind.name()))
+            }
+            SmtStatementKind::GameGeneralRelation { oracle, .. } => {
+                if oracle == export.name() && !matches!(claim.ty, ClaimType::GameLemma(_)) {
+                    Some(build_lemma_call.clone()(&stmt.kind.name()))
+                } else {
+                    None
+                }
             }
             _ => None,
         }));

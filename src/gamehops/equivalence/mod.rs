@@ -26,6 +26,7 @@ pub enum ClaimType {
     Relation,
     PackageInvariant(Vec<Export>),
     GameInvariant(Vec<Export>),
+    GameLemma(Export),
 }
 
 impl ClaimType {

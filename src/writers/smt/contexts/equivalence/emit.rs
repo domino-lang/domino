@@ -232,11 +232,36 @@ impl<'a> EquivalenceContext<'a> {
                 right_return.name().into(),
             ]
             .into_iter()
-            .chain(args.into_iter().map(|arg| arg.name().into()))
+            .chain(args.clone().into_iter().map(|arg| arg.name().into()))
             .collect();
 
             let relation = self.relation_pattern(name, oracle_name);
             relation.call(&call_args).unwrap()
+        };
+
+        let build_left_lemma_call = |name: &str| -> SmtExpr {
+            vec![
+                name.into(),
+                state_left.old_global_const_name(game_inst_name_left).into(),
+                left_return.name().into(),
+            ]
+            .into_iter()
+            .chain(args.clone().iter().map(|arg| arg.name().into()))
+            .collect::<Vec<_>>()
+            .into()
+        };
+        let build_right_lemma_call = |name: &str| -> SmtExpr {
+            vec![
+                name.into(),
+                state_right
+                    .old_global_const_name(game_inst_name_right)
+                    .into(),
+                right_return.name().into(),
+            ]
+            .into_iter()
+            .chain(args.clone().iter().map(|arg| arg.name().into()))
+            .collect::<Vec<_>>()
+            .into()
         };
 
         let build_relation_call = |name: &str| -> SmtExpr {
@@ -285,18 +310,22 @@ impl<'a> EquivalenceContext<'a> {
             .dependencies()
             .iter()
             .map(|dep| match dep.ty {
-                ClaimType::Lemma => build_lemma_call.clone()(&dep.name),
+                ClaimType::Lemma => build_lemma_call(&dep.name),
                 ClaimType::Relation => build_relation_call(&dep.name),
-                ClaimType::PackageInvariant(_) | ClaimType::GameInvariant(_) => {
+                ClaimType::PackageInvariant(_)
+                | ClaimType::GameInvariant(_)
+                | ClaimType::GameLemma(_) => {
                     unreachable!("Not a valid dependency: {} - {:?}", dep.name, dep.ty)
                 }
             })
             .collect();
 
         let postcond_call = match claim.ty {
-            ClaimType::Lemma => build_lemma_call.clone()(&claim.name),
+            ClaimType::Lemma => build_lemma_call(&claim.name),
             ClaimType::Relation => build_relation_call(&claim.name),
-            ClaimType::PackageInvariant(_) | ClaimType::GameInvariant(_) => {
+            ClaimType::PackageInvariant(_)
+            | ClaimType::GameInvariant(_)
+            | ClaimType::GameLemma(_) => {
                 unreachable!("Game and Package Invariants are proven using GameInstanceContext")
             }
         };
@@ -307,19 +336,33 @@ impl<'a> EquivalenceContext<'a> {
         ];
 
         if claim.name() != "no-abort" && claim.name() != "equal-aborts" {
-            dependencies_code.extend(left_invariants.iter().filter_map(|stmt| match stmt.kind {
+            dependencies_code.extend(left_invariants.iter().filter_map(|stmt| match &stmt.kind {
                 SmtStatementKind::GameInvariant { .. }
                 | SmtStatementKind::SubGameInvariant { .. }
                 | SmtStatementKind::PackageInvariant { .. } => {
                     Some(build_left_invariant_new_call(&stmt.kind.name()))
                 }
+                SmtStatementKind::GameGeneralRelation { oracle, .. } => {
+                    if oracle == oracle_name {
+                        Some(build_left_lemma_call(&stmt.kind.name()))
+                    } else {
+                        None
+                    }
+                }
                 _ => None,
             }));
-            dependencies_code.extend(right_invariants.iter().filter_map(|stmt| match stmt.kind {
+            dependencies_code.extend(right_invariants.iter().filter_map(|stmt| match &stmt.kind {
                 SmtStatementKind::GameInvariant { .. }
                 | SmtStatementKind::SubGameInvariant { .. }
                 | SmtStatementKind::PackageInvariant { .. } => {
                     Some(build_right_invariant_new_call(&stmt.kind.name()))
+                }
+                SmtStatementKind::GameGeneralRelation { oracle, .. } => {
+                    if oracle == oracle_name {
+                        Some(build_right_lemma_call(&stmt.kind.name()))
+                    } else {
+                        None
+                    }
                 }
                 _ => None,
             }));
