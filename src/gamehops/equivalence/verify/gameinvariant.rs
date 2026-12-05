@@ -171,6 +171,7 @@ where
         ui.run(|ui| {
             let oracle_sequence = match &claim.ty {
                 ClaimType::PackageInvariant(exports) | ClaimType::GameInvariant(exports) => exports,
+                ClaimType::GameLemma(export) => &vec![export.clone()],
                 _ => &self.gctx.game().exports,
             };
 
@@ -185,12 +186,7 @@ where
                 })
                 .collect();
 
-            rayon::iter::once(self.verify_invariant_start(
-                ui.start_invariant_start(),
-                &game_inst_smt,
-                claim,
-            ))
-            .chain(oracle_sequence.into_par_iter().map(|(ui, export)| {
+            let iter = oracle_sequence.into_par_iter().map(|(ui, export)| {
                 let claim_group = ClaimGroup::Oracle {
                     oracle_name: format!("{}--{}", export.name(), export.to()),
                 };
@@ -209,8 +205,18 @@ where
                 smt.push(&assert);
 
                 ui.run(|| self.verify_with_solver(smt, &claim_group, &claim.name))
-            }))
-            .collect()
+            });
+
+            if matches!(claim.ty, ClaimType::GameLemma(_)) {
+                iter.collect()
+            } else {
+                iter.chain(rayon::iter::once(self.verify_invariant_start(
+                    ui.start_invariant_start(),
+                    &game_inst_smt,
+                    claim,
+                )))
+                .collect()
+            }
         })
     }
 
@@ -242,7 +248,16 @@ where
                 ClaimType::GameInvariant(self.subgame_exports(packages)),
                 stmt.kind.name(),
             ),
-            _ => unreachable!(),
+            SmtStatementKind::GameGeneralRelation { oracle, .. } => self
+                .gctx
+                .game()
+                .exports
+                .iter()
+                .find(|exp| exp.name() == oracle)
+                .map(|export| {
+                    new_claim(ClaimType::GameLemma(export.clone()), stmt.kind.name()).unwrap()
+                }),
+            _ => unreachable!("{stmt:?}"),
         })
     }
 

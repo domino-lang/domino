@@ -52,6 +52,11 @@ pub enum SmtStatementKind {
         game: String,
         packages: Vec<String>,
     },
+    GameGeneralRelation {
+        name: String,
+        game: String,
+        oracle: String,
+    },
     Function {
         name: String,
     },
@@ -66,6 +71,9 @@ impl SmtStatementKind {
             }
             SmtStatementKind::GeneralRelation { name, oracle } => {
                 format!("general-relation!{name}!{oracle}!")
+            }
+            SmtStatementKind::GameGeneralRelation { name, game, oracle } => {
+                format!("game-general-relation!{name}!{oracle}!{game}!")
             }
             SmtStatementKind::GameInvariant { name, game } => {
                 format!("game-invariant!{name}!{game}!")
@@ -605,6 +613,129 @@ impl SmtParser<Error> for SmtRewriteGame<'_> {
         Ok(SmtStmt { kind, expr })
     }
 
+    fn handle_define_game_lemma(
+        &mut self,
+        lemma_name: &str,
+        oracle_name: &str,
+        args: Vec<SmtExpr>,
+        body: SmtExpr,
+    ) -> Result<SmtStmt> {
+        let gamestate_pattern = self.context.datastructure_game_state_pattern();
+
+        let Some(oracle_export) = self
+            .context
+            .game()
+            .exports
+            .iter()
+            .find(|export| export.name() == oracle_name)
+        else {
+            return Err(Error::UnknownLemmaName {
+                lemma_name: lemma_name.to_string(),
+                oracle_name: oracle_name.to_string(),
+            });
+        };
+        let oracle_return_pattern = patterns::ReturnPattern {
+            game_name: self.context.game_name(),
+            game_params: self.context.game_params(),
+            pkg_name: &self.context.game().pkgs[oracle_export.to()].pkg.name,
+            pkg_params: &self.context.game().pkgs[oracle_export.to()].params,
+            pkg_types: &self.context.game().pkgs[oracle_export.to()].types,
+            oracle_name: &oracle_export.sig().name,
+        };
+
+        let [old, ret, ..] = &args[..] else {
+            return Err(Error::IncorrectNumberOfArguments {
+                argument: format!(
+                    "({})",
+                    args.iter().map(|sexpr| format!("{sexpr}")).join(" ")
+                ),
+                expected: "at least 2".to_string(),
+                equivalence: self.context.game_inst_name().to_string(),
+            });
+        };
+        let SmtExpr::Atom(old_name) = old else {
+            return Err(Error::IncorrectArgument {
+                argument: format!("{old}"),
+                equivalence: self.context.game_inst_name().to_string(),
+            });
+        };
+        let SmtExpr::Atom(return_name) = ret else {
+            return Err(Error::IncorrectArgument {
+                argument: format!("{ret}",),
+                equivalence: self.context.game_inst_name().to_string(),
+            });
+        };
+
+        let func_aliases: Vec<_> =
+            generate_func_aliases_game(self.context.game_inst(), old_name.to_string()).collect();
+
+        let retbindings = gen_returnbinding(self.context.game_inst(), return_name, oracle_export);
+
+        let mut pkgbindings = gen_pkgbinding(self.context.game_inst(), old_name, None);
+        pkgbindings.extend(gen_pkgbinding(
+            self.context.game_inst(),
+            &format!("{return_name}.state"),
+            None,
+        ));
+
+        let mut varbindings: Vec<_> = self
+            .context
+            .game()
+            .pkgs
+            .iter()
+            .flat_map(|pkg| {
+                gen_varbinding(
+                    pkg,
+                    self.context.game_inst(),
+                    &format!("{old_name}.{}", pkg.name),
+                )
+            })
+            .collect();
+        varbindings.extend(self.context.game().pkgs.iter().flat_map(|pkg| {
+            gen_varbinding(
+                pkg,
+                self.context.game_inst(),
+                &format!("{return_name}.state.{}", pkg.name),
+            )
+        }));
+
+        let bindvars = SmtLet {
+            bindings: varbindings,
+            body: rewrite_functions(&func_aliases, body),
+        };
+
+        let bindpackages = SmtLet {
+            bindings: pkgbindings,
+            body: bindvars,
+        };
+        let bindreturn: SmtExpr = SmtLet {
+            bindings: retbindings,
+            body: bindpackages,
+        }
+        .into();
+        let mut newargs: Vec<SmtExpr> = vec![
+            (old_name.clone(), gamestate_pattern.sort_name()).into(),
+            (return_name.clone(), oracle_return_pattern.sort_name()).into(),
+        ];
+        newargs.extend(args.into_iter().skip(2).map(|arg| {
+            if let SmtExpr::List(l) = arg {
+                SmtExpr::List(vec![l[0].clone(), self.rewrite_type(l[1].clone())])
+            } else {
+                arg
+            }
+        }));
+
+        let kind = SmtStatementKind::GameGeneralRelation {
+            name: lemma_name.to_string(),
+            game: self.context.game_inst_name().to_string(),
+            oracle: oracle_name.to_string(),
+        };
+
+        let expr = ("define-fun", kind.name(), newargs, "Bool", bindreturn).into();
+
+        Ok(SmtStmt { kind, expr })
+    }
+
     fn handle_define_state_relation(
         &mut self,
         funname: &str,
@@ -614,7 +745,7 @@ impl SmtParser<Error> for SmtRewriteGame<'_> {
         Err(Error::RewriteNeedsPackageContext {
             defn: format!(
                 "(define-state-relation {funname} ({}) {body})",
-                args.into_iter().join(", ")
+                args.into_iter().join(" ")
             ),
         })
     }
@@ -627,8 +758,8 @@ impl SmtParser<Error> for SmtRewriteGame<'_> {
     ) -> Result<SmtStmt> {
         Err(Error::RewriteNeedsPackageContext {
             defn: format!(
-                "(define-state-relation {lemma_name} {oracle_name} ({}) {body})",
-                args.into_iter().join(", ")
+                "(define-lemma {lemma_name} {oracle_name} ({}) {body})",
+                args.into_iter().join(" ")
             ),
         })
     }
@@ -998,6 +1129,20 @@ impl SmtParser<Error> for SmtRewriteEquivalence<'_> {
         let packages = packages.into_iter().join(", ");
         Err(Error::RewriteNotGameInstanceContext {
             defn: format!("(define-subgame-invariant {invname} packages ({packages}) {body})"),
+        })
+    }
+    fn handle_define_game_lemma(
+        &mut self,
+        invname: &str,
+        oracle: &str,
+        args: Vec<SmtExpr>,
+        body: SmtExpr,
+    ) -> Result<SmtStmt> {
+        Err(Error::RewriteNotGameInstanceContext {
+            defn: format!(
+                "(define-game-lemma {invname} {oracle} ({}) {body})",
+                args.into_iter().join(" ")
+            ),
         })
     }
 }
