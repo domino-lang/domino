@@ -163,10 +163,9 @@ where
         claim: &ResolvedClaim,
     ) -> Vec<Result<()>> {
         ui.run(|ui| {
-            let oracle_sequence = if let ClaimType::GameInvariant(exports) = &claim.ty {
-                exports
-            } else {
-                &self.gctx.game().exports
+            let oracle_sequence = match &claim.ty {
+                ClaimType::PackageInvariant(exports) | ClaimType::GameInvariant(exports) => exports,
+                _ => &self.gctx.game().exports,
             };
 
             let oracle_sequence: Vec<_> = oracle_sequence
@@ -225,9 +224,10 @@ where
         }
 
         self.invariants.iter().filter_map(|stmt| match &stmt.kind {
-            SmtStatementKind::PackageInvariant { .. } => {
-                new_claim(ClaimType::PackageInvariant, stmt.kind.name())
-            }
+            SmtStatementKind::PackageInvariant { package, .. } => new_claim(
+                ClaimType::PackageInvariant(self.subgame_exports(std::slice::from_ref(package))),
+                stmt.kind.name(),
+            ),
             SmtStatementKind::GameInvariant { .. } => new_claim(
                 ClaimType::GameInvariant(self.gctx.game().exports.clone()),
                 stmt.kind.name(),
