@@ -60,14 +60,16 @@ pub(crate) struct Prove<'a> {
     #[clap(long)]
     pub(crate) theorem: Option<String>,
     #[clap(long)]
-    pub(crate) oracle: Option<String>,
+    pub(crate) game: Vec<String>,
     #[clap(long)]
-    pub(crate) claim: Option<String>,
+    pub(crate) oracle: Vec<String>,
+    #[clap(long)]
+    pub(crate) claim: Vec<String>,
     #[clap(long, default_value_t = 1)]
     pub(crate) parallel: usize,
 
     #[clap(skip)]
-    pub(crate) compiled_claim: Option<Wildcard<'a>>,
+    pub(crate) compiled_claim: Vec<Wildcard<'a>>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -101,6 +103,13 @@ impl<'a> ProveConfiguration for Prove<'a> {
             .unwrap_or(true)
     }
 
+    fn game_requested(&self, game: &str) -> bool {
+        if self.game.is_empty() {
+            return true;
+        };
+        self.game.iter().any(|name| game == name)
+    }
+
     fn gamehop_requested(&self, gamehop: usize) -> bool {
         self.gamehop
             .as_ref()
@@ -109,25 +118,27 @@ impl<'a> ProveConfiguration for Prove<'a> {
     }
 
     fn claim_requested(&self, claim: &str) -> bool {
-        match &self.compiled_claim {
-            Some(req_claim) => req_claim.is_match(claim.as_bytes()),
-            None => true,
+        if self.compiled_claim.is_empty() {
+            return true;
         }
+
+        self.compiled_claim
+            .iter()
+            .any(|req_claim| req_claim.is_match(claim.as_bytes()))
     }
 
     fn oracle_requested(&self, export: &str) -> bool {
-        if let Some(name) = &self.oracle {
-            export == name
-        } else {
-            true
-        }
+        if self.oracle.is_empty() {
+            return true;
+        };
+        self.oracle.iter().any(|name| export == name)
     }
 
     fn restricted_requests(&self) -> bool {
         self.injective_randmap
             || self.invariant_start
-            || self.claim.is_some()
-            || self.oracle.is_some()
+            || !self.claim.is_empty()
+            || !self.oracle.is_empty()
     }
 
     fn invariant_start_requested(&self) -> bool {
@@ -142,7 +153,8 @@ impl Prove<'_> {
     pub(crate) fn init(&mut self) {
         self.compiled_claim = self
             .claim
-            .as_ref()
+            .iter()
             .map(|req| Wildcard::from_owned(req.as_bytes().to_vec()).unwrap())
+            .collect()
     }
 }

@@ -106,7 +106,13 @@ where
 
         let claim_sequence: Vec<_> = self
             .generate_game_or_package_invariant_claims()
-            .map(|claim| (ui.start_claim(&claim), claim))
+            .filter_map(|claim| {
+                if self.config.claim_requested(&claim.name) {
+                    Some((ui.start_claim(&claim), claim))
+                } else {
+                    None
+                }
+            })
             .collect();
 
         let claims = rayon::ThreadPoolBuilder::new()
