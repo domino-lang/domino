@@ -192,7 +192,7 @@ where
             ))
             .chain(oracle_sequence.into_par_iter().map(|(ui, export)| {
                 let claim_group = ClaimGroup::Oracle {
-                    oracle_name: export.name().to_string(),
+                    oracle_name: format!("{}--{}", export.name(), export.to()),
                 };
                 let mut smt = game_inst_smt.clone();
 
